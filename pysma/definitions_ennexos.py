@@ -282,6 +282,9 @@ ennexosSensorProfiles: list[tuple[list[int], list[str]]] = [
             "Metering.GridMs.TotWhOut.Bat",
             "Inverter.WMax",
             "Bat.TmpVal.1",
+            "Bat.TarSoc.1",
+            "Bat.TarSocMod.1",
+            "Bat.TarSocMaxPwr.1",
         ],
     ),
     (
@@ -6510,7 +6513,12 @@ enneoxSensors = [
         Sensor("Metering.DyWhOut", Identifier.daily_yield, factor=1, unit="Wh"),
         Sensor("Bat.Diag.ActlCapacNom", Identifier.current_battery_capacity, factor=1, unit="%"),
         Sensor("Bat.AvailBatChrgWh", Identifier.remaining_available_charging_energy_of_the_battery, factor=1000, unit="kWh"),
-        Sensor("Bat.AvailBatDschWh", Identifier.remaining_available_discharge_energy_of_the_battery, factor=1000, unit="kWh")
+        Sensor("Bat.AvailBatDschWh", Identifier.remaining_available_discharge_energy_of_the_battery, factor=1000, unit="kWh"),
+
+        # Array parameters (Parameter.Bat.TarSoc[] etc.); writable via set_parameter
+        Sensor("Bat.TarSoc.1", Identifier.battery_target_soc, factor=1, unit="%"),
+        Sensor("Bat.TarSocMod.1", Identifier.battery_target_soc_mode, factor=1, unit=None, mapper=SMATagList),
+        Sensor("Bat.TarSocMaxPwr.1", Identifier.battery_target_soc_max_power, factor=1, unit="kW"),
 ]
 # fmt: on
 name2sensor = {i.key: i for i in enneoxSensors}

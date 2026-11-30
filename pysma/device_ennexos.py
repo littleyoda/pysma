@@ -20,6 +20,7 @@ from .exceptions import (
     SmaAuthenticationException,
     SmaConnectionException,
     SmaReadException,
+    SmaWriteException,
 )
 from .helpers import splitUrl
 from .sensor import Sensor, Sensor_Range, Sensors
@@ -275,27 +276,18 @@ class SMAennexos(Device):
         if len(ret) > 0:
             for d in ret[0]["values"]:
                 dname = d["channelId"].replace("Parameter.", "").replace("[]", "")
+                sensor_range = self._parameter_range(d)
                 if "value" in d:
-                    v = d["value"]
-                    sensor_range = Sensor_Range("", [], d["editable"])
-                    if "min" in d and "max" in d:
-                        sensor_range = Sensor_Range(
-                            "min/max", [d["min"], d["max"]], d["editable"]
-                        )
-                    if "possibleValues" in d:
-                        sensor_range = Sensor_Range(
-                            "selection", d["possibleValues"], d["editable"]
-                        )
-
                     data[dname] = {
                         "name": dname,
-                        "value": v,
+                        "value": d["value"],
                         "origname": d["channelId"],
                         "range": sensor_range,
                     }
 
                 elif "values" in d:
-                    # Split Value-Arrays
+                    # Split Value-Arrays. min/max/possibleValues are reported
+                    # once per channel and are valid for every element.
                     for idx in range(0, len(d["values"])):
                         v = d["values"][idx]
                         idxname = dname + "." + str(idx + 1)
@@ -303,6 +295,10 @@ class SMAennexos(Device):
                             "name": idxname,
                             "value": v,
                             "origname": d["channelId"],
+                            "range": sensor_range,
+                            # Needed to write a single element of the array
+                            "index": idx,
+                            "values": list(d["values"]),
                         }
                 else:
                     # Value current not available // night?
@@ -310,6 +306,16 @@ class SMAennexos(Device):
         self._debug.parameters_raw[componentId] = ret
         self._debug.parameters[componentId] = data
         return data
+
+    @staticmethod
+    def _parameter_range(d: Dict[str, Any]) -> Sensor_Range:
+        """Build the range of a parameter channel (scalar or array)."""
+        editable = d.get("editable", False)
+        if "possibleValues" in d:
+            return Sensor_Range("selection", d["possibleValues"], editable)
+        if "min" in d and "max" in d:
+            return Sensor_Range("min/max", [d["min"], d["max"]], editable)
+        return Sensor_Range("", [], editable)
 
     async def _get_all_readings(self, deviceID: str) -> Dict[str, Dict[str, Any]]:
         readings = await self._get_livedata(deviceID)
@@ -474,7 +480,11 @@ class SMAennexos(Device):
                 if sen.key in data:
                     value = data[sen.key]["value"]
                     if sen.mapper:
-                        sen.mapped_value = sen.mapper.get(value, str(value))
+                        tag = value
+                        if isinstance(value, str) and value.isdigit():
+                            # Parameters are reported as strings ("303")
+                            tag = int(value)
+                        sen.mapped_value = sen.mapper.get(tag, str(value))
                     if sen.factor and sen.factor != 1:
                         try:
                             value = round(value / sen.factor, 4)
@@ -482,7 +492,9 @@ class SMAennexos(Device):
                             pass
                     sen.value = value
                     if "range" in data[sen.key]:
-                        sen.range = data[sen.key]["range"]
+                        sen.range = copy.copy(data[sen.key]["range"])
+                        if sen.mapper and sen.range.typ == "selection":
+                            sen.range.mapper = sen.mapper
                     continue
                 notfound.append(f"{sen.name} [{sen.key}]")
 
@@ -624,20 +636,71 @@ class SMAennexos(Device):
             f"{datetime.now(tz=UTC).isoformat(timespec='milliseconds').split('+')[0]}Z"
         )
 
+    @staticmethod
+    def _format_value(value: int | float | str) -> str:
+        """Format a value the way the device reports it (always a string)."""
+        if isinstance(value, bool):
+            raise SmaWriteException("Boolean values are not supported.")
+        if isinstance(value, float) and value.is_integer():
+            # 30.0 => "30"; keeps integer and enum channels clean
+            return str(int(value))
+        return str(value)
+
+    @staticmethod
+    def _validate_value(name: str, value: str, sensor_range: Sensor_Range) -> None:
+        """Check a value against the range reported by the device."""
+        if not sensor_range.editable:
+            raise SmaWriteException(f"{name} is not editable.")
+        if sensor_range.typ == "selection":
+            allowed = [str(v) for v in sensor_range.values]
+            if value not in allowed:
+                raise SmaWriteException(
+                    f"{value} is not allowed for {name}. Allowed: {allowed}"
+                )
+        elif sensor_range.typ == "min/max":
+            try:
+                number = float(value)
+            except ValueError as exc:
+                raise SmaWriteException(f"{value} is not a number.") from exc
+            low, high = float(sensor_range.values[0]), float(sensor_range.values[1])
+            if not low <= number <= high:
+                raise SmaWriteException(
+                    f"{value} is out of range for {name} ({low} - {high})."
+                )
+
     # @override
     async def set_parameter(
-        self, sensor: Sensor, value: int, deviceID: str | None = None
+        self, sensor: Sensor, value: int | float, deviceID: str | None = None
     ) -> None:
-        """SetParameters."""
+        """Set a parameter.
+
+        Scalar channels are written as {"channelId", "timestamp", "value"}.
+        Array channels (channelId ends with "[]", sensor key ends with
+        ".<n>") are written as {"channelId", "timestamp", "values"}: the
+        complete array as just read from the device, with only the addressed
+        element replaced, so the other elements are preserved.
+        """
         if deviceID not in self._device_list:
             raise RuntimeError("DeviceID %s unknown.", deviceID)
         timestamp = await self._get_timestamp()
         parameters = await self._get_parameter(deviceID)
-        channelName = parameters[sensor.key]["origname"]
-        # T.O.D.O Validation of the value
-        requestData = f'{{"values":[{{"channelId":"{channelName}","timestamp":"{timestamp}","value":"{value}"}}]}}'
+        if sensor.key not in parameters:
+            raise SmaWriteException(f"Parameter {sensor.key} not found on device.")
+        parameter = parameters[sensor.key]
+        newValue = self._format_value(value)
+        self._validate_value(sensor.key, newValue, parameter["range"])
+        entry: Dict[str, Any] = {
+            "channelId": parameter["origname"],
+            "timestamp": timestamp,
+        }
+        if "index" in parameter:
+            values = [str(v) for v in parameter["values"]]
+            values[parameter["index"]] = newValue
+            entry["values"] = values
+        else:
+            entry["value"] = newValue
         putdata = {
-            "data": requestData,
+            "data": json.dumps({"values": [entry]}, separators=(",", ":")),
             "headers": self._authorization_header,
         }
         url = self._url + "/api/v1/parameters/" + deviceID
