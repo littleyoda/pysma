@@ -1,0 +1,13 @@
+[
+  {
+    "componentId": "IGULD:SELF",
+    "values": [
+      {"channelId": "Parameter.Inverter.WMax", "editable": true, "max": 5000, "min": 0, "value": "5000"},
+      {"channelId": "Parameter.Bat.TarSoc[]", "editable": true, "max": 100, "min": 0, "values": ["30"]},
+      {"channelId": "Parameter.Bat.TarSocMod[]", "editable": true, "possibleValues": ["303", "40426", "2612"], "values": ["303"]},
+      {"channelId": "Parameter.Bat.TarSocMaxPwr[]", "editable": true, "max": 100, "min": 1, "values": ["10.0"]},
+      {"channelId": "Parameter.Inverter.OffGri.WCtlHzModCfg.WCtlHzCfg.HzOv[]", "editable": true, "max": 66, "min": 50, "values": ["51.000", "66.000", "66.000"]},
+      {"channelId": "Parameter.Nameplate.SerNum[]", "editable": false, "values": ["1"]}
+    ]
+  }
+]
