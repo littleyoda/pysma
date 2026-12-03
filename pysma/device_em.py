@@ -211,7 +211,11 @@ class SMAspeedwireEM(Device):
                     )
                     if di not in discovered:
                         discovered.append(di)
-        except (TimeoutError, SmaConnectionException):
+        except (
+            TimeoutError,
+            SmaConnectionException,
+            SmaMulticastReceiveException,
+        ):
             pass
         if len(discovered) == 0:
             discovered.append(
