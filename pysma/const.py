@@ -160,6 +160,13 @@ class Identifier:
     remaining_available_charging_energy_of_the_battery: str = (
         "remaining_available_charging_energy_of_the_battery"
     )
+    battery_target_soc: str = "battery_target_soc"  # channel="Parameter.Bat.TarSoc[]"
+    battery_target_soc_mode: str = (
+        "battery_target_soc_mode"  # channel="Parameter.Bat.TarSocMod[]"
+    )
+    battery_target_soc_max_power: str = (
+        "battery_target_soc_max_power"  # channel="Parameter.Bat.TarSocMaxPwr[]"
+    )
 
 
 # Data-Source:
@@ -271,6 +278,7 @@ SMATagList: Dict[int, str] = {
     2270: "cos φ or Q specification through optimum PV system control",
     2506: "Values maintained",
     2507: "Apply fallback values",
+    2612: "Further operation",  # Bat.TarSocMod (CtnOp)
     4354: "Maximum active power export",
     4405: "Maximum active power WMax",
     4406: "Maximum reactive power VArMax",
@@ -660,6 +668,7 @@ SMATagList: Dict[int, str] = {
     # "19239":"Sunny Tripower Hybrid X 30",
     19233: "STPH10-60 (Sunny Tripower Hybrid X 10)",
     19235: "STPH15-60 (Sunny Tripower Hybrid X 15)",
+    40426: "Maximum battery power",  # Bat.TarSocMod
     200111: "Not connected",  # EV-Charger
     200112: "Sleep Mode",  # EV-Charger
     200113: "Active Mode",  # EV-Charger
