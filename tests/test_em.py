@@ -80,6 +80,29 @@ class Test_SMAEM_class:
             print(debug)
             assert debug["last_packet"] == debug["last_valid_packet"] == data["packet"]
 
+    async def test_detect_without_multicast_packets_reports_failed(
+        self, monkeypatch
+    ) -> None:
+        """Without received packets detect() reports 'failed' instead of raising.
+
+        autoDetect() runs all access methods in one asyncio.gather(); an exception
+        escaping here aborts the detection of every other access method.
+        """
+        sma = SMAspeedwireEM()
+
+        async def no_packet(*_args, **_kwargs):
+            raise TimeoutError
+
+        monkeypatch.setattr(sma, "_get_next_values", no_packet)
+        try:
+            result = await sma.detect("192.0.2.1")
+        finally:
+            await sma.close_session()
+
+        assert len(result) == 1
+        assert result[0].status == "failed"
+        assert result[0].access == "speedwireem"
+
     def test_duplicate_multicast_membership_is_ignored(self, monkeypatch) -> None:
         """Repeated discovery setup should not crash when the membership is already present."""
         sma = SMAspeedwireEM()
